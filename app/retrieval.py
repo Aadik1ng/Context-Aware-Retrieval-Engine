@@ -1,16 +1,12 @@
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-import chromadb
-from chromadb.api.models.Collection import Collection
-from chromadb.config import Settings
-
 from app.data import TECHNICAL_PARAGRAPHS
 from app.models import GenerativeModel, TextEmbeddingModel
+from app.storage import VectorStore
 
 
 Strategy = Literal["raw", "expanded"]
@@ -35,27 +31,20 @@ class RetrievalEngine:
             "textembedding-gecko@mock-local"
         )
         self.generative_model = generative_model or GenerativeModel()
-        logging.getLogger("chromadb.telemetry.product.posthog").disabled = True
-        settings = Settings(anonymized_telemetry=False)
-        self.client = (
-            chromadb.PersistentClient(path=str(persist_dir), settings=settings)
-            if persist_dir
-            else chromadb.EphemeralClient(settings=settings)
-        )
-        self.collection = self.client.get_or_create_collection(
-            name=collection_name,
-            metadata={"hnsw:space": "cosine"},
+        self.store = VectorStore(
+            persist_dir=persist_dir,
+            collection_name=collection_name,
         )
 
     def ingest(self, documents: list[dict[str, str]] | None = None) -> int:
         docs = documents or TECHNICAL_PARAGRAPHS
-        existing = set(self.collection.get(include=[])["ids"])
+        existing = self.store.existing_ids()
         pending = [doc for doc in docs if doc["id"] not in existing]
         if not pending:
             return 0
 
         embeddings = self._embed([doc["text"] for doc in pending])
-        self.collection.add(
+        self.store.add(
             ids=[doc["id"] for doc in pending],
             documents=[doc["text"] for doc in pending],
             embeddings=embeddings,
@@ -65,7 +54,7 @@ class RetrievalEngine:
 
     def search(self, query: str, strategy: Strategy = "raw", top_k: int = 3) -> dict:
         search_query = query if strategy == "raw" else self.expand_query(query)
-        results = self._query_collection(search_query, top_k)
+        results = self._query_store(search_query, top_k)
         return {
             "strategy": strategy,
             "input_query": query,
@@ -88,13 +77,9 @@ class RetrievalEngine:
         )
         return self.generative_model.generate_content(prompt).text
 
-    def _query_collection(self, query: str, top_k: int) -> list[RetrievalResult]:
+    def _query_store(self, query: str, top_k: int) -> list[RetrievalResult]:
         embedding = self._embed([query])[0]
-        response = self.collection.query(
-            query_embeddings=[embedding],
-            n_results=top_k,
-            include=["documents", "distances"],
-        )
+        response = self.store.query(embedding, top_k)
         ids = response["ids"][0]
         documents = response["documents"][0]
         distances = response["distances"][0]
