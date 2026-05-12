@@ -15,6 +15,28 @@ Vertex AI-style embedding/generative model classes.
     into embedding-friendly language before the vector search.
 - Outputs a structured JSON benchmark for three complex queries.
 
+## Project Structure
+
+```
+app/
+├── models.py      # Embedding + Generative mock classes (vertexai API-compatible)
+├── storage.py     # ChromaDB VectorStore — client & collection lifecycle
+├── retrieval.py   # RetrievalEngine — orchestrates ingestion, search, compare
+├── data.py        # 8-paragraph technical knowledge base
+└── benchmark.py   # CLI benchmark runner
+
+tests/
+├── conftest.py        # Shared pytest fixtures
+├── test_models.py     # vertexai shim, TextEmbeddingModel, GenerativeModel
+├── test_retrieval.py  # Ingestion, search, strategy comparison
+└── test_benchmark.py  # Benchmark output structure
+
+docs/
+└── design.md          # Cosine vs Euclidean rationale + Vertex AI migration guide
+
+retrieval_benchmark.md  # Strategy A vs B comparison with real output
+```
+
 ## Mocking Design
 
 Both Vertex AI classes are mocked locally so the pipeline runs fully offline:
